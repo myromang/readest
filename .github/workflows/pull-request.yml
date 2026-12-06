@@ -12,6 +12,7 @@ jobs:
   # it fails. pr-gate.yml posts the explanation on the PR.
   gate:
     name: CI gate
+    if: github.repository == 'readest/readest'
     runs-on: ubuntu-latest
     permissions:
       contents: read
