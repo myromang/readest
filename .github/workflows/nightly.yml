@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   compute-version:
+    if: github.repository == 'readest/readest'
     runs-on: ubuntu-latest
     outputs:
       nightly_version: ${{ steps.v.outputs.nightly_version }}
@@ -590,7 +591,7 @@ jobs:
 
   assemble-manifest:
     needs: [compute-version, build]
-    if: ${{ always() && needs.build.result != 'cancelled' }}
+    if: ${{ always() && github.repository == 'readest/readest' && needs.build.result != 'cancelled' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
