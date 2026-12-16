@@ -5,6 +5,7 @@ import {
   MdClose,
   MdKeyboardArrowLeft,
   MdKeyboardArrowRight,
+  MdKeyboardArrowUp,
   MdKeyboardDoubleArrowLeft,
   MdKeyboardDoubleArrowRight,
   MdOutlinePause,
@@ -14,7 +15,9 @@ import {
   MdSkipNext,
   MdSkipPrevious,
 } from 'react-icons/md';
+import { PiPencilSimpleLine } from 'react-icons/pi';
 import { RiForward30Line, RiReplay15Line } from 'react-icons/ri';
+import { BookCoverImage } from '@/components/BookCoverImage';
 import { Insets } from '@/types/misc';
 import { useEnv } from '@/context/EnvContext';
 import { useReaderStore } from '@/store/readerStore';
@@ -107,6 +110,9 @@ type TTSMiniPlayerProps = {
   onSeekRelative: (seconds: number) => void;
   onStop: () => void;
   onExpand: () => void;
+  // Set while the sheet offers Highlight: the minimal row then carries it in
+  // place of its settings glyph (#8498).
+  onHighlight?: () => void;
   onGetPlaybackInfo: () => TTSPlaybackInfo | null;
   onPointerHoverChange?: (inside: boolean) => void;
 };
@@ -139,13 +145,15 @@ const TTSMiniPlayer = ({
   onSeekRelative,
   onStop,
   onExpand,
+  onHighlight,
   onGetPlaybackInfo,
   onPointerHoverChange,
 }: TTSMiniPlayerProps) => {
   const _ = useTranslation();
   const { appService } = useEnv();
   const isIPhoneDuo = useThemeStore((s) => s.isIPhoneDuo);
-  const { hoveredBookKey, setHoveredBookKey, getViewSettings, bottomBarTab } = useReaderStore();
+  const { hoveredBookKey, setHoveredBookKey, getViewSettings, bottomBarTab, paragraphBar } =
+    useReaderStore();
   const progress = useBookProgress(bookKey);
   const playback = usePlaybackInfo({ bookKey, isEink, onGetPlaybackInfo });
   const timerLabel = useCountdownLabel(timeoutTimestamp);
@@ -167,11 +175,6 @@ const TTSMiniPlayer = ({
   const safeAreaMargin = appService?.hasSafeAreaInset ? gridInsets.bottom * 0.33 : 0;
   const forceMobileLayout = isForcedMobileLayout(appService?.isMobile, isIPhoneDuo);
   const usesMobileBar = forceMobileLayout || window.innerWidth < 640 || window.innerHeight < 640;
-
-  // A book can carry a coverImageUrl that no longer resolves (cover never
-  // extracted, file pruned). Showing the browser's broken-image glyph in the
-  // card is worse than showing no cover at all.
-  const [coverFailed, setCoverFailed] = useState(false);
 
   const [panelTopOffset, setPanelTopOffset] = useState(0);
   useLayoutEffect(() => {
@@ -206,8 +209,15 @@ const TTSMiniPlayer = ({
     return () => observer.disconnect();
   }, [barVisible, bottomBarTab, bookKey, safeAreaMargin]);
 
+  const paragraphBarOffset =
+    paragraphBar?.bookKey === bookKey ? Math.max(0, paragraphBar.height - safeAreaMargin) : 0;
   const bottomOffset = viewSettings
-    ? getTTSMiniPlayerBottomOffset(viewSettings, { barVisible, usesMobileBar, panelTopOffset })
+    ? getTTSMiniPlayerBottomOffset(viewSettings, {
+        barVisible,
+        usesMobileBar,
+        panelTopOffset,
+        paragraphBarOffset,
+      })
     : 16;
   const playerStyle = viewSettings?.ttsPlayerStyle ?? 'full';
 
@@ -257,7 +267,11 @@ const TTSMiniPlayer = ({
       role='status'
       aria-label={`${_('Reading aloud')}: ${book?.title ?? ''}`}
       className={clsx(
-        'absolute z-40 inset-x-4 sm:inset-x-0 sm:mx-auto sm:w-full sm:max-w-md',
+        // The Paragraph Mode overlay covers the window, sidebar included, and
+        // centers its paragraph and bar there (#4474); center the card on the
+        // window too, not on the book cell a pinned sidebar pushes aside.
+        viewSettings?.paragraphMode?.enabled ? 'fixed' : 'absolute',
+        'z-40 inset-x-4 sm:inset-x-0 sm:mx-auto sm:w-full sm:max-w-md',
         'transition-[bottom,opacity] duration-300',
         visible ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
       )}
@@ -317,15 +331,7 @@ const TTSMiniPlayer = ({
               aria-label={_('Open Read Aloud player')}
               className='flex min-w-0 flex-1 cursor-pointer items-center gap-2'
             >
-              {book?.coverImageUrl && !coverFailed ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={book.coverImageUrl}
-                  alt=''
-                  className='h-10 w-10 shrink-0 rounded-lg object-cover'
-                  onError={() => setCoverFailed(true)}
-                />
-              ) : null}
+              <BookCoverImage book={book} className='h-10 w-10 shrink-0 rounded-lg object-cover' />
               <div className='flex min-w-0 flex-col'>
                 <span className='truncate text-sm'>{book?.title ?? ''}</span>
                 {(sectionLabel || timeLabel) && (
@@ -402,22 +408,36 @@ const TTSMiniPlayer = ({
           // because the progress line it annotates fills physically
           // left-to-right.
           <div dir='ltr' className='text-base-content flex h-14 items-center justify-between px-3'>
-            {/* Visible route into the full player: a settings glyph carrying
-                the live speed as a superscript (the sheet is where speed and
-                voice live). The time text expands too, but text alone reads
-                as a label, not an affordance. */}
-            <button
-              type='button'
-              aria-label={_('Playback settings')}
-              onClick={onExpand}
-              className='text-base-content/70 flex w-14 shrink justify-center rounded-full p-1'
-            >
-              <SpeedSettingsIcon
-                size={iconSize26}
-                zoom={textZoom}
-                label={formatRate(viewSettings?.ttsRate ?? 1.0)}
-              />
-            </button>
+            {/* Highlight, one tap while listening, whenever the sheet offers
+                it (#8498); the speed stays in the sheet, and the time box at
+                the other end still opens it. Otherwise (a paired audiobook)
+                a visible route into the full player: a settings glyph
+                carrying the live speed as a superscript (the sheet is where
+                speed and voice live). The time text expands too, but text
+                alone reads as a label, not an affordance. */}
+            {onHighlight ? (
+              <button
+                type='button'
+                aria-label={_('Highlight')}
+                onClick={onHighlight}
+                className='text-base-content/70 flex w-14 shrink justify-center rounded-full p-1'
+              >
+                <PiPencilSimpleLine size={iconSize26} />
+              </button>
+            ) : (
+              <button
+                type='button'
+                aria-label={_('Playback settings')}
+                onClick={onExpand}
+                className='text-base-content/70 flex w-14 shrink justify-center rounded-full p-1'
+              >
+                <SpeedSettingsIcon
+                  size={iconSize26}
+                  zoom={textZoom}
+                  label={formatRate(viewSettings?.ttsRate ?? 1.0)}
+                />
+              </button>
+            )}
             <button
               type='button'
               className={transportClass}
@@ -526,6 +546,16 @@ const TTSMiniPlayer = ({
                   the row even with the transport down to its glyphs: the box
                   gives way to its floor and the label truncates, rather than
                   being cut off at the card's edge. */}
+              {/* The one way into the sheet once Highlight took the settings
+                  glyph, so it never sits blank: a chevron until there is a
+                  time to show (#8498). */}
+              {!compactLabel && onHighlight && (
+                <MdKeyboardArrowUp
+                  className='text-base-content/70 shrink-0'
+                  size={iconSize20}
+                  aria-hidden='true'
+                />
+              )}
               {compactLabel && (
                 // max-w-full is load-bearing: a nowrap span is a flex item in a
                 // column, and without it the cross size resolves to the text's

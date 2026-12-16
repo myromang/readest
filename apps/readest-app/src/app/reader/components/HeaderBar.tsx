@@ -16,6 +16,7 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { useTrafficLightStore } from '@/store/trafficLightStore';
 import { useTrafficLight } from '@/hooks/useTrafficLight';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
+import { useAnnotationHovered } from '@/app/reader/hooks/useAnnotationHovered';
 import { useSpatialNavigation } from '@/app/reader/hooks/useSpatialNavigation';
 import { useWindowFocusRestore } from '@/app/reader/hooks/useWindowFocusRestore';
 import { getHighlightColorHex } from '../utils/annotatorUtil';
@@ -104,8 +105,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
   const view = getView(bookKey);
   const iconSize18 = useResponsiveSize(18);
 
-  const docs = view?.renderer.getContents() ?? [];
-  const pointerInDoc = docs.some(({ doc }) => doc?.body?.style.cursor === 'pointer');
+  const annotationHovered = useAnnotationHovered(view);
   const isWindowFocusRestore = useWindowFocusRestore();
 
   const enableAnnotationQuickActions = viewSettings?.enableAnnotationQuickActions;
@@ -218,7 +218,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
         tabIndex={-1}
         className={clsx(
           'absolute top-0 z-10 w-full',
-          isMobile || pointerInDoc ? 'pointer-events-none' : 'pointer-events-auto',
+          isMobile || annotationHovered ? 'pointer-events-none' : 'pointer-events-auto',
         )}
         style={{ height: `${triggerHeight}px` }}
         onClick={() => setHoveredBookKey(bookKey)}
@@ -235,7 +235,8 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
       <div
         className={clsx(
           'bg-base-100 absolute left-0 right-0 top-0 z-10',
-          appService?.hasRoundedWindow && 'rounded-window-top-right',
+          appService?.hasRoundedWindow &&
+            (uiRtl ? 'rounded-window-top-left' : 'rounded-window-top-right'),
           isHeaderVisible ? 'visible' : 'hidden',
         )}
         style={{
@@ -257,8 +258,11 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
           // in an RTL UI.
           trafficLightInHeader && !uiRtl ? 'pl-20' : isSideBarVisible ? 'ps-4' : 'ps-4 sm:ps-1.5',
           trafficLightInHeader && uiRtl ? 'pl-20' : 'pe-4',
-          appService?.hasRoundedWindow && 'rounded-window-top-right',
-          !isSideBarVisible && appService?.hasRoundedWindow && 'rounded-window-top-left',
+          appService?.hasRoundedWindow &&
+            (uiRtl ? 'rounded-window-top-left' : 'rounded-window-top-right'),
+          !isSideBarVisible &&
+            appService?.hasRoundedWindow &&
+            (uiRtl ? 'rounded-window-top-right' : 'rounded-window-top-left'),
           isHoveredAnim && 'hover-bar-anim',
           isHeaderVisible ? 'pointer-events-auto visible' : 'pointer-events-none opacity-0',
           isDropdownOpen && 'header-bar-pinned',

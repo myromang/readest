@@ -93,10 +93,14 @@ export interface Renderer extends HTMLElement {
     },
   ) => void;
   hideLoupe?: () => void;
-  destroyLoupe?: () => void;
   pinchZoom?: (ratio: number) => void;
   // Fixed layout: horizontal pan as a fraction of the page's horizontal overflow.
   panX?: number | null;
+  // Fixed layout: the view box the zoom applies to (BookConfig.zoomBox).
+  zoomBox?: { width: number; height: number } | null;
+  // Fixed layout: the scale factor in use, in percent. A resize can move it
+  // off the 'scale-factor' attribute (#8379).
+  scaleFactor?: number;
   // `commit` false: no zoom change follows, so keep no position for one.
   pinchEnd?: (commit?: boolean) => void;
   destroy: () => void;
@@ -120,6 +124,8 @@ export interface FoliateView extends HTMLElement {
   // history entry, so Back returns to where it started (see wrappedFoliateView).
   goTo: (target: GoToTarget, options?: { focus?: boolean; step?: StepKind }) => void;
   goToFraction: (fraction: number) => void;
+  // Back and Forward go here (foliate's popstate), without a history push.
+  goToHistoryState: (state: GoToTarget) => Promise<void>;
   getSectionFractions: () => number[];
   prev: (distance?: number) => Promise<void>;
   next: (distance?: number) => Promise<void>;
@@ -150,6 +156,8 @@ export interface FoliateView extends HTMLElement {
   clearSearch: () => void;
   select: (target: string | number | { fraction: number }) => void;
   deselect: () => void;
+  // Whether the mouse is over a highlight; `hover-annotation` tells when it changes.
+  annotationHovered: boolean;
   initTTS: (
     granularity?: TTSGranularity,
     nodeFilter?: (node: Node) => number,
@@ -214,6 +222,17 @@ export const wrappedFoliateView = (originalView: FoliateView): FoliateView => {
       return undefined;
     }
   };
+  // navigate-start and navigate-end drive the viewer's loading indicator. A
+  // jump made while another loads cuts it short, and the earlier one can end
+  // first, so only the last one started ends the indicator.
+  let lastNavigation = 0;
+  const startNavigation = () => {
+    originalView.dispatchEvent(new CustomEvent('navigate-start'));
+    return ++lastNavigation;
+  };
+  const endNavigation = (id: number) => {
+    if (id === lastNavigation) originalView.dispatchEvent(new CustomEvent('navigate-end'));
+  };
   // The FoliateView interface declares goTo as (href: string) => void, but
   // Foliate's runtime implementation returns a Promise. Returning a Promise
   // here is compatible with the void return type in TypeScript and lets callers
@@ -224,7 +243,7 @@ export const wrappedFoliateView = (originalView: FoliateView): FoliateView => {
   ): Promise<unknown> => {
     // Cross-section jumps can take seconds (the target section's images block
     // its iframe load); surface start/end so the viewer can show a spinner.
-    originalView.dispatchEvent(new CustomEvent('navigate-start'));
+    const navigationId = startNavigation();
     const from = originalView.lastLocation;
     const sameRun = !!options?.step && options.step === runKind;
     const previous = sameRun ? loadingStep : undefined;
@@ -254,10 +273,19 @@ export const wrappedFoliateView = (originalView: FoliateView): FoliateView => {
       })
       .finally(() => {
         if (loadingStep === navigation) loadingStep = undefined;
-        originalView.dispatchEvent(new CustomEvent('navigate-end'));
+        endNavigation(navigationId);
       });
     loadingStep = options?.step ? navigation : undefined;
     return navigation;
+  };
+
+  // Back and Forward can load another section as slowly as any other jump.
+  const originalGoToHistoryState = originalView.goToHistoryState;
+  originalView.goToHistoryState = (state: GoToTarget) => {
+    const navigationId = startNavigation();
+    return originalGoToHistoryState
+      .call(originalView, state)
+      .finally(() => endNavigation(navigationId));
   };
 
   return originalView;

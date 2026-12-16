@@ -14,6 +14,7 @@ import {
   isHardcoverConnected,
 } from '@/services/hardcover';
 import { isLocalSendEnabled } from '@/services/localsend/devicePrefs';
+import { NeoDBClient } from '@/services/neodb';
 import { NotionClient } from '@/services/notion';
 import { checkCatalogFeed } from '@/services/opds/feedChecker';
 import { PageboundClient, type PageboundSession } from '@/services/pagebound';
@@ -81,7 +82,7 @@ const passes = (ok: boolean) => ({ ok, message: ok ? undefined : _('Server unrea
 
 const readingConnectors = ({ settings, envConfig }: ConnectorContext): FlowConnector[] => {
   const connectors: FlowConnector[] = [];
-  const { kosync, bookorbit, grimmory, readwise, hardcover, pagebound, notion, obsidian } =
+  const { kosync, bookorbit, grimmory, readwise, hardcover, pagebound, neodb, notion, obsidian } =
     settings;
 
   if (kosync?.enabled && kosync.username) {
@@ -161,6 +162,18 @@ const readingConnectors = ({ settings, envConfig }: ConnectorContext): FlowConne
       },
     });
   }
+  if (neodb?.enabled && neodb.accessToken) {
+    connectors.push({
+      id: 'neodb',
+      title: _('NeoDB'),
+      sources: [],
+      sinks: ['progress', 'notes'],
+      check: async () => {
+        await new NeoDBClient(neodb).getMe();
+        return { ok: true };
+      },
+    });
+  }
   if (notion?.enabled && notion.accessToken && notion.databaseId) {
     connectors.push({
       id: 'notion',
@@ -206,9 +219,9 @@ const cloudConnectors = ({ settings, signedIn, plan }: ConnectorContext): FlowCo
       },
     });
   }
-  // Web Google Drive can't run once its token is gone, but it's still set up.
+  // Web Google Drive and Dropbox can't run once their token is gone, but they're still set up.
   const backends = getActiveFileSyncBackends(settings, plan).filter(
-    (kind) => kind === 'gdrive' || canBackendRun(kind),
+    (kind) => kind === 'gdrive' || kind === 'dropbox' || canBackendRun(kind),
   );
   for (const kind of backends) {
     const slice = settings[settingsKeyForBackend(kind)];
